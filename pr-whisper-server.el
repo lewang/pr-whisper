@@ -36,6 +36,8 @@
 (require 'pr-whisper)
 (require 'url)
 
+(defvar url-http-response-status)
+
 (defvar pr-whisper--server-process nil
   "Process handle for whisper-server when using server backend.")
 
@@ -65,12 +67,14 @@
 (defun pr-whisper--server-ready-p ()
   "Check if whisper-server is ready to accept requests."
   (condition-case nil
-      (let ((url-request-method "GET"))
-        (with-current-buffer
-            (url-retrieve-synchronously
-             (format "http://localhost:%d/health" pr-whisper-server-port)
-             t nil 0.1)
-          (prog1 t (kill-buffer))))
+      (let* ((url-request-method "GET")
+             (buf (url-retrieve-synchronously
+                   (format "http://localhost:%d/health" pr-whisper-server-port)
+                   t nil 0.5)))
+        (when buf
+          (with-current-buffer buf
+            (prog1 (eql url-http-response-status 200)
+              (kill-buffer)))))
     (error nil)))
 
 (defun pr-whisper--wait-for-server (timeout)
@@ -107,7 +111,7 @@ If USE-DEFAULT-INSERT is non-nil, bypass custom insert function."
           `(("Content-Type" . ,(concat "multipart/form-data; boundary=" boundary))))
          (url-request-data (pr-whisper--make-multipart-body wav-file boundary)))
     ;; Wait for server to be ready (should already be warm from recording time)
-    (pr-whisper--wait-for-server 5)
+    (pr-whisper--wait-for-server 15)
     (url-retrieve
      url
      (lambda (status)
